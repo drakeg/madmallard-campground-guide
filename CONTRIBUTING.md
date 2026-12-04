@@ -24,3 +24,6 @@ Accessibility: documentation should use informative headings, descriptive links,
 ## Continuing work and commercialization
 
 A lack of paying customers, interviews, pricing evidence, market validation, or external outreach is **not a reason to stop development**. Contributors may build-first and pursue personal, open-source, experimental, or commercial goals. Sales/customer discovery can be tracked separately without blocking ready engineering tasks. After each Sprint or PR, continue with the next authorized ready backlog item in the active session. If outreach requires authorization, defer outreach only; continue implementation, testing, fixes, and documentation. Do not invent traction or imply unattended execution outside active sessions.
+
+## Application tests
+Use temporary SQLite databases and isolated dependencies. Run application regressions and standards checks; update sprint, backlog and release documentation with verified outcomes.

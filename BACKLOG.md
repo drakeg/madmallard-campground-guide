@@ -1,19 +1,16 @@
-# Prioritized backlog
+# Product backlog
 
-| Priority | Item | Target | Status |
-| --- | --- | --- | --- |
-| P0 | Create template repository and fundamental docs | Sprint 0 | Completed |
-| P0 | Idempotent badge generator, dry-run, write, check | Sprint 0 | Completed |
-| P0 | Local multi-repo audit, tests, CI | Sprint 0 | Completed |
-| P1 | Manifest/version detection fixture matrix | Sprint 1 | Implemented, pending PR |
-| P1 | Structured audit output and policy exceptions | Sprint 1 | Completed |
-| P1 | Verify release metadata and license detection across naming variants | Sprint 1 | Planned |
-| P1 | PR-only adoption bot with repo allowlist and minimum permissions | Sprint 2 | Planned |
-| P1 | Central reusable GitHub Actions workflow and caller examples | Sprint 3 | Planned |
-| P2 | JSON/SARIF output and GitHub annotations | Future | Backlog |
-| P2 | Release/changelog automation with SemVer guardrails | Sprint 3 | Planned |
-| P2 | Additional framework and deployment detectors | Future | Backlog |
+## P0 — MVP
+- MMG-01: Secure initial Owner creation; password hashing, CSRF, session invalidation, concurrency, rate limits and recovery.
+- MMG-02: Team invitations, multiple Administrators, delegated permissions, Owner transfer, last-Owner protection, audit log.
+- MMG-03: Six guest content sections; front desk edits office hours and arrival only; preview, explicit publish, immutable snapshot; no private credentials.
+- MMG-04: Branding and contact configuration, safe logo handling, canonical URL stable across edits.
+- MMG-05: Segno QR signs and WeasyPrint arrival PDF; published default, draft labels, controlled assets, fallback URL, scan and print checks.
+- MMG-06: Docker persistence, backup/restore, direct-route authorization, accessibility, license inventory.
+- MMG-07: Pilot-ready v0.1.0.
 
-Prioritization: P0 blocks usable safe adoption; P1 improves reliability/scale; P2 optional enhancements. Reprioritize through reviewed issues/PRs. Do not infer that a backlog item is complete from its presence here.
+## P1 — commercialization
+Target independent campground owners and managers. Hypothesis: reduce repetitive guest questions and duplicated updates. Validate through pilot interviews; test $19–39/month managed service or self-hosted support pricing (unvalidated). Measure time to publish and staff time saved.
 
-Development continuity policy: customer discovery and commercialization are optional parallel initiatives; never block existing ready engineering tasks on customer evidence. A finished Sprint or PR triggers selection of the next ready task within the authorized session.
+## Later
+Booking integrations, payments, translation, self-service custom domains, hosted multi-campground billing. No paid infrastructure without approval.

@@ -1,0 +1,19 @@
+services:
+  guide:
+    build: .
+    ports:
+      - "${GUIDE_PORT:-8114}:8000"
+    environment:
+      GUIDE_SECRET: "${GUIDE_SECRET:?Set GUIDE_SECRET}"
+      GUIDE_BOOTSTRAP: "${GUIDE_BOOTSTRAP:-}"
+      GUIDE_SECURE_COOKIE: "${GUIDE_SECURE_COOKIE:-1}"
+    volumes:
+      - guide_data:/data
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+volumes:
+  guide_data:

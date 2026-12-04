@@ -4,8 +4,8 @@ Short reviewable increments. No release until all MVP acceptance criteria pass.
 
 | Sprint | Goal | Acceptance criteria | Status |
 |---|---|---|---|
-| 0 | Infrastructure and documentation | Standards checks, Compose, CI | In progress |
-| 1 | Setup and authentication | Atomic token-gated Owner setup, hashing, CSRF, revocation, recovery and concurrency tests | In progress |
+| 0 | Infrastructure and documentation | Standards checks, Compose, CI | Foundation merged; live deployment pending |
+| 1 | Setup and authentication | Atomic token-gated Owner setup, hashing, CSRF, revocation, recovery and concurrency tests | Hardening implemented; CI pending |
 | 2 | Team and permissions | Two Administrators, granular section editing, effective permissions, expiring/revocable invitations, ownership transfer and audit | Ready after 1 |
 | 3 | Publishing | Draft isolation, explicit publisher approval, guest-safe allowlisted content, stable URL | Planned |
 | 4 | Branding | Shared name, logo, colors, contacts; accessible fallbacks and Creative Studio review | Planned |

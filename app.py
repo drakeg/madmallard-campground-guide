@@ -2,6 +2,8 @@ import os
 import hmac
 import secrets
 import sqlite3
+import time
+import click
 from pathlib import Path
 from contextlib import closing
 from flask import Flask, request, session, g, abort, redirect, render_template_string
@@ -19,6 +21,7 @@ def create_app(config=None):
         conn.executescript("""
         CREATE TABLE IF NOT EXISTS campground(id INTEGER PRIMARY KEY CHECK(id=1),name TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS account(id INTEGER PRIMARY KEY, campground_id INTEGER NOT NULL REFERENCES campground(id), email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, role TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 1);
+        CREATE TABLE IF NOT EXISTS login_budget(bucket TEXT PRIMARY KEY, window INTEGER NOT NULL, attempts INTEGER NOT NULL);
         CREATE UNIQUE INDEX IF NOT EXISTS owner_unique ON account(campground_id) WHERE role='owner';
         CREATE TABLE IF NOT EXISTS activity(id INTEGER PRIMARY KEY, event TEXT NOT NULL, actor INTEGER NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
         """)
@@ -30,6 +33,39 @@ def create_app(config=None):
         return g.db
     def initialized():
         return db().execute('SELECT 1 FROM campground WHERE id=1').fetchone() is not None
+    def consume_login_budget():
+        # Shared SQLite budget across Gunicorn workers; no trust in forwarded headers.
+        now = int(time.time())
+        window = now // 60
+        bucket = request.remote_addr or 'unknown'
+        conn = db()
+        with conn:
+            conn.execute('BEGIN IMMEDIATE')
+            conn.execute('DELETE FROM login_budget WHERE window < ?', (window-1,))
+            conn.execute("""INSERT INTO login_budget VALUES(?,?,1)
+                ON CONFLICT(bucket) DO UPDATE SET
+                attempts=CASE WHEN window=excluded.window THEN attempts+1 ELSE 1 END,
+                window=excluded.window""", (bucket,window))
+            count = conn.execute('SELECT attempts FROM login_budget WHERE bucket=?',(bucket,)).fetchone()[0]
+        return count <= 10
+
+    @app.cli.command('recover-owner')
+    @click.password_option(confirmation_prompt=True)
+    def recover_owner(password):
+        """Operator-only recovery through the trusted installation console."""
+        if not 12 <= len(password) <= 128:
+            raise click.ClickException('Password must be 12–128 characters.')
+        hashed = generate_password_hash(password)
+        conn = db()
+        with conn:
+            conn.execute('BEGIN IMMEDIATE')
+            owner = conn.execute("SELECT id FROM account WHERE campground_id=1 AND role='owner' AND active=1").fetchone()
+            if not owner:
+                raise click.ClickException('No active Owner found; restore a verified backup.')
+            conn.execute('UPDATE account SET password_hash=?, version=version+1 WHERE id=?',(hashed,owner['id']))
+            conn.execute("INSERT INTO activity(event,actor) VALUES('owner.recovery',?)",(owner['id'],))
+        click.echo('Owner recovery complete; existing sessions invalidated.')
+
     @app.teardown_appcontext
     def close(error):
         conn=g.pop('db',None)
@@ -89,6 +125,8 @@ def create_app(config=None):
             return redirect('/setup')
         if request.method=='GET':
             return form()
+        if not consume_login_budget():
+            return form(error='Too many sign-in attempts. Try again in one minute.'),429,{'Retry-After':'60'}
         user=db().execute('SELECT * FROM account WHERE email=? AND active=1',(request.form.get('email','').strip().lower(),)).fetchone()
         password=request.form.get('password','')
         if user and len(password)<=128 and check_password_hash(user['password_hash'],password):

@@ -27,3 +27,6 @@ Scope: this repository and voluntary adopters only. Preserve application archite
 ## First-deployment account setup
 
 Every application with authentication must provide a documented, usable first-run administrator setup workflow. On a fresh installation, guide the operator to create their own initial administrator account before normal login. Require a trusted installation context or one-time bootstrap authorization; never expose unrestricted administrator registration on a public endpoint. Use database-backed authentication and framework password hashing and validation. Close bootstrap registration atomically after successful setup, including concurrent requests; never promote subsequent registrants automatically. Preserve existing accounts and data on upgrades and restarts. Do not ship default credentials or log passwords. Document administrator recovery and test fresh installation, successful setup, repeat/concurrent attempts, existing installations, and normal login. Include these acceptance criteria in the MVP deployment checklist.
+
+## Campground Guide
+Follow SPRINTS.md and BACKLOG.md. Enforce current permissions server-side; never expose drafts or secrets. Run application and standards tests, preserve customer data and require reviewable PRs. No paid services without authorization.

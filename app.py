@@ -145,3 +145,46 @@ def create_app(config=None):
         name=db().execute('SELECT name FROM campground WHERE id=?',(g.user['campground_id'],)).fetchone()['name']
         return page(name,'<p>Signed in as {{g.user.email}} · {{g.user.role}}</p><p>Installation ready. Team and publishing tools are not yet implemented.</p><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{session.csrf}}"><button>Sign out</button></form>')
     return app
+
+
+# Vercel requires a top-level Flask instance. Keep the hosted preview strictly
+# stateless until a durable database and secure deployment model are available.
+# Docker and local operators explicitly use app:create_app().
+app = Flask(__name__, static_folder=None)
+
+@app.get('/')
+@app.get('/guide')
+def hosted_preview():
+    return render_template_string("""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pine Hollow Demo | Campground Guide</title></head>
+<body style="margin:0;background:#f4f0e6;color:#173b32;font-family:system-ui,sans-serif">
+<header style="background:#173b32;color:white;padding:1rem">Mad Mallard Campground Guide</header>
+<main style="max-width:42rem;margin:auto;padding:1.5rem">
+<p><strong>Read-only product preview · fictional campground</strong></p>
+<h1>Welcome to Pine Hollow</h1>
+<h2>Office hours</h2><p>Daily, 8 AM–6 PM</p>
+<h2>Arrival</h2><p>Check in at the office before proceeding to your assigned site.</p>
+<h2>Checkout</h2><p>11 AM. Please leave your site clean.</p>
+<p>Staff setup, publishing and account management require a persistent installation.
+This preview stores no accounts or guest data.</p>
+</main></body></html>""")
+
+@app.get('/health')
+def hosted_preview_health():
+    return {'status': 'ok', 'mode': 'read-only-preview', 'persistent_storage': False}
+
+@app.route('/setup', methods=['GET', 'POST'])
+@app.route('/login', methods=['GET', 'POST'])
+def hosted_preview_unavailable():
+    return {'error': 'Staff access requires a persistent campground installation.'}, 503
+
+@app.after_request
+def hosted_preview_headers(response):
+    response.headers['Cache-Control'] = 'no-store'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['X-Frame-Options'] = 'DENY'
+    response.headers['Referrer-Policy'] = 'no-referrer'
+    response.headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    return response

@@ -9,6 +9,26 @@ from contextlib import closing
 from flask import Flask, request, session, g, abort, redirect, render_template_string
 from werkzeug.security import generate_password_hash, check_password_hash
 
+PAGE_START = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} | {{ brand }}</title>
+<link rel="stylesheet" href="/static/guide.css"></head>
+<body class="{{ layout }}"><a class="skip-link" href="#main">Skip to content</a>
+<header class="masthead"><div class="masthead-inner">
+<a class="identity" href="/"><span class="trail-mark" aria-hidden="true"></span>{{ brand }}</a>
+<span class="masthead-label">{{ edition }}</span>
+</div></header><main id="main" class="page">"""
+PAGE_END = """</main><footer class="site-footer"><span>Developed by Mad Mallard Solutions · <a href="/license">MIT License</a></span></footer></body></html>"""
+
+def render_page(title, brand, edition, layout, body, **kwargs):
+    return render_template_string(PAGE_START + body + PAGE_END, title=title,
+                                  brand=brand, edition=edition, layout=layout, **kwargs)
+
+def license_page():
+    return render_page('License', 'Campground Guide', 'About this software', 'staff',
+        '<section class="work-sheet"><h1>MIT License</h1><p>See the license distributed with the source code for the complete copyright notice and permission terms.</p><p><a href="https://github.com/drakeg/madmallard-campground-guide/blob/main/LICENSE">Read the full license</a></p></section>')
+
 def create_app(config=None):
     app = Flask(__name__)
     app.config.update(SECRET_KEY=os.getenv('GUIDE_SECRET'), DATABASE=os.getenv('GUIDE_DB','data/guide.sqlite3'), BOOTSTRAP=os.getenv('GUIDE_BOOTSTRAP'), SESSION_COOKIE_SECURE=os.getenv('GUIDE_SECURE_COOKIE','1')=='1', SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax', MAX_CONTENT_LENGTH=65536)
@@ -86,9 +106,13 @@ def create_app(config=None):
         response.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"})
         return response
     def page(title,body,**kwargs):
-        return render_template_string('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{title}}</title><link rel="stylesheet" href="/static/guide.css"><header>Campground Guide · Mad Mallard Solutions</header><main><h1>{{title}}</h1>'+body+'</main></html>',title=title,**kwargs)
+        campground = db().execute('SELECT name FROM campground WHERE id=1').fetchone()
+        brand = campground['name'] if campground else 'Campground Guide'
+        return render_page(title, brand, 'Staff workspace', 'staff',
+            '<section class="work-sheet"><p class="section-label">Campground management</p><h1>{{title}}</h1>'+body+'</section>', **kwargs)
+    app.add_url_rule('/license', 'license', license_page)
     def form(setup=False,error=''):
-        return page('Set up your campground' if setup else 'Sign in','''{% if error %}<p role="alert">{{error}}</p>{% endif %}<form method="post"><input type="hidden" name="csrf" value="{{session.csrf}}">{% if setup %}<label>Campground name<input name="name" required maxlength="120"></label><label>Installation token<input name="token" type="password" required></label>{% endif %}<label>Email<input name="email" type="email" required autocomplete="username"></label><label>Password<input name="password" type="password" required autocomplete="{{'new-password' if setup else 'current-password'}}"></label><button>{{'Create Owner' if setup else 'Sign in'}}</button></form>''',setup=setup,error=error)
+        return page('Set up your campground' if setup else 'Sign in','''<p class="intro">{{'Create the first Owner account using your installation token.' if setup else 'Access your campground’s staff workspace.'}}</p>{% if error %}<p class="notice" role="alert">{{error}}</p>{% endif %}<form method="post"><input type="hidden" name="csrf" value="{{session.csrf}}">{% if setup %}<label>Campground name<input name="name" required maxlength="120"></label><label>Installation token<input name="token" type="password" autocomplete="off" required></label>{% endif %}<label>Email<input name="email" type="email" required autocomplete="username"></label><label>Password<input name="password" type="password" maxlength="128" required autocomplete="{{'new-password' if setup else 'current-password'}}"></label><button>{{'Create Owner' if setup else 'Sign in'}}</button></form>''',setup=setup,error=error)
     @app.get('/health')
     def health():
         db().execute('SELECT 1').fetchone()
@@ -143,33 +167,39 @@ def create_app(config=None):
         if g.user is None:
             return redirect('/login')
         name=db().execute('SELECT name FROM campground WHERE id=?',(g.user['campground_id'],)).fetchone()['name']
-        return page(name,'<p>Signed in as {{g.user.email}} · {{g.user.role}}</p><p>Installation ready. Team and publishing tools are not yet implemented.</p><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{session.csrf}}"><button>Sign out</button></form>')
+        return page(name,'<p class="intro">Welcome to your staff workspace.</p><dl class="staff-summary"><div><dt>Signed in as</dt><dd>{{g.user.email}}</dd></div><div><dt>Access level</dt><dd>{{g.user.role|capitalize}}</dd></div></dl><p class="notice">Your installation is ready. Team and publishing tools are still in development.</p><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{session.csrf}}"><button>Sign out</button></form>')
     return app
 
 
 # Vercel requires a top-level Flask instance. Keep the hosted preview strictly
 # stateless until a durable database and secure deployment model are available.
 # Docker and local operators explicitly use app:create_app().
-app = Flask(__name__, static_folder=None)
+app = Flask(__name__)
+app.add_url_rule('/license', 'license', license_page)
 
 @app.get('/')
 @app.get('/guide')
 def hosted_preview():
-    return render_template_string("""<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pine Hollow Demo | Campground Guide</title></head>
-<body style="margin:0;background:#f4f0e6;color:#173b32;font-family:system-ui,sans-serif">
-<header style="background:#173b32;color:white;padding:1rem">Mad Mallard Campground Guide</header>
-<main style="max-width:42rem;margin:auto;padding:1.5rem">
-<p><strong>Read-only product preview · fictional campground</strong></p>
-<h1>Welcome to Pine Hollow</h1>
-<h2>Office hours</h2><p>Daily, 8 AM–6 PM</p>
-<h2>Arrival</h2><p>Check in at the office before proceeding to your assigned site.</p>
-<h2>Checkout</h2><p>11 AM. Please leave your site clean.</p>
-<p>Staff setup, publishing and account management require a persistent installation.
-This preview stores no accounts or guest data.</p>
-</main></body></html>""")
+    return render_page('Your stay', 'Pine Hollow Campground', 'Guest field guide', 'guest', """
+<section class="guest-intro" aria-labelledby="welcome">
+<div class="welcome-copy"><p class="section-label">Your stay, at a glance</p>
+<h1 id="welcome">Welcome to<br>Pine Hollow.</h1>
+<p class="intro">Get settled, find the office, and know what to do before you head home.</p>
+<p class="demo-label">Read-only preview · fictional campground</p></div>
+<div class="trail-illustration" aria-hidden="true"><svg viewBox="0 0 340 200" xmlns="http://www.w3.org/2000/svg">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<path d="M0 150Q68 65 130 120T255 85T340 105M0 164Q68 79 130 134T255 99T340 119M0 178Q68 93 130 148T255 113T340 133M0 192Q68 107 130 162T255 127T340 147"/>
+<path d="M22 115L90 29l68 86M64 62l26 11 23-15M130 100l54-64 50 64M170 52l14 12 14-11"/>
+<path d="M246 88V31m-21 39 21-39 21 39zm-26 18 26-43 26 43zM295 105V49m-19 35 19-35 19 35zm-24 21 24-43 24 43z"/>
+<path d="M52 188c36-36 67-8 92-34s-10-48 31-60" stroke-dasharray="4 6" stroke-width="3"/>
+</g></svg><span>Make yourself at home.</span></div></section>
+<nav class="quick-nav" aria-label="Guide sections"><a href="#office">Office hours</a><a href="#arrival">Arrival</a><a href="#checkout">Checkout</a></nav>
+<section class="guide-sheet" aria-label="Stay essentials">
+<article id="office" class="guide-row"><div><h2>Office hours</h2><p>Visit the campground office for assistance.</p></div><div class="time-value">8 AM – 6 PM<span>Every day</span></div></article>
+<article id="arrival" class="guide-row"><div><h2>Arrival &amp; check-in</h2><p>Check in at the office before proceeding to your assigned site.</p></div><span class="waypoint" aria-hidden="true">→</span></article>
+<article id="checkout" class="guide-row"><div><h2>Checkout</h2><p>Please leave your site clean before departing.</p></div><div class="time-value">11 AM<span>Departure time</span></div></article></section>
+<aside class="preview-note"><strong>About this demonstration</strong><p>Staff setup, publishing and account management require a persistent installation. This preview stores no accounts or guest data.</p></aside>
+""")
 
 @app.get('/health')
 def hosted_preview_health():
@@ -186,5 +216,5 @@ def hosted_preview_headers(response):
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['X-Frame-Options'] = 'DENY'
     response.headers['Referrer-Policy'] = 'no-referrer'
-    response.headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    response.headers['Content-Security-Policy'] = "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
     return response

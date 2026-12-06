@@ -1,1 +1,80 @@
-body{margin:0;background:#f4f0e6;color:#173b32;font-family:system-ui,sans-serif}header{background:#173b32;color:white;padding:1.2rem}main{max-width:560px;margin:2rem auto;padding:2rem;background:#fffdf8;border:1px solid #d6d3c5;border-radius:12px}h1{font-family:Georgia,serif}form,label{display:grid;gap:.6rem}form{gap:1rem}input,button{font:inherit;padding:.8rem;border:1px solid #718779;border-radius:6px}button{background:#173b32;color:white}input:focus-visible,button:focus-visible{outline:3px solid #b26a24;outline-offset:3px}@media(max-width:600px){main{margin:1rem;padding:1.2rem}}
+:root {
+  color-scheme: light;
+  --paper: #f7f8f4;
+  --ink: #192d32;
+  --muted: #4d6167;
+  --line: #c6d2d3;
+  --accent: #244f66;
+  --wash: #e5eff2;
+  --signal: #96451f;
+  --measure: 68rem;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--paper); color: var(--ink); font: 1rem/1.65 system-ui, -apple-system, sans-serif; }
+a { color: var(--accent); text-underline-offset: .22em; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--signal); outline-offset: 4px; }
+.skip-link { position: absolute; top: 0; left: 1rem; z-index: 2; padding: .75rem 1rem; background: white; transform: translateY(-120%); }
+.skip-link:focus { transform: none; }
+.masthead { border-top: 6px solid var(--accent); border-bottom: 1px solid var(--line); }
+.masthead-inner { max-width: var(--measure); margin: auto; padding: 1.1rem 1.6rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.identity { display: flex; align-items: center; gap: .8rem; color: var(--ink); text-decoration: none; font-weight: 750; line-height: 1.2; overflow-wrap: anywhere; }
+.trail-mark { flex: none; width: 26px; height: 26px; border: 2px solid var(--accent); border-radius: 50%; position: relative; }
+.trail-mark::after { content: ""; position: absolute; left: 7px; top: 3px; width: 8px; height: 14px; border-right: 2px solid var(--accent); border-bottom: 2px solid var(--accent); transform: rotate(34deg); }
+.masthead-label { font-size: .84rem; color: var(--muted); text-align: right; }
+.page { width: min(100%, var(--measure)); margin-inline: auto; padding: 3.5rem 1.6rem; flex: 1; }
+h1, h2, p { margin: 0; }
+h1 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; font-size: clamp(2.4rem, 5vw, 4.7rem); line-height: 1.03; letter-spacing: -.035em; overflow-wrap: anywhere; }
+h2 { font-size: 1.18rem; line-height: 1.35; margin-bottom: .4rem; }
+.section-label { color: var(--accent); font-size: .88rem; font-weight: 650; margin-bottom: 1rem; }
+.intro { color: var(--muted); max-width: 38ch; font-size: 1.12rem; margin-top: 1.1rem; }
+.guest-intro { display: grid; grid-template-columns: 1.1fr .9fr; align-items: center; gap: 3rem; }
+.demo-label { display: inline-block; margin-top: 1.5rem; color: var(--muted); border-left: 3px solid var(--signal); padding-left: .75rem; font-size: .88rem; }
+.trail-illustration { color: var(--accent); background: var(--wash); border: 1px solid var(--line); padding: 1.4rem 1.4rem 1rem; }
+.trail-illustration svg { display: block; width: 100%; height: auto; }
+.trail-illustration span { display: block; font-family: Georgia, serif; font-style: italic; font-size: .9rem; text-align: right; padding-top: .5rem; }
+.quick-nav { display: flex; flex-wrap: wrap; gap: .45rem 1.8rem; margin: 2.8rem 0 0; padding: .9rem 0; border-top: 1px solid var(--line); border-bottom: 2px solid var(--accent); }
+.quick-nav a { font-weight: 650; padding: .4rem 0; }
+.guide-row { display: grid; grid-template-columns: 1fr auto; gap: 1.5rem; align-items: center; padding: 1.7rem 0; border-bottom: 1px solid var(--line); scroll-margin-top: 1rem; }
+.guide-row p { color: var(--muted); max-width: 48ch; }
+.time-value { font-family: Georgia, serif; font-size: clamp(1.5rem,3vw,2.2rem); line-height: 1.15; text-align: right; white-space: nowrap; }
+.time-value span { display: block; font: .8rem/1.5 system-ui,sans-serif; color: var(--muted); margin-top: .4rem; }
+.waypoint { font-size: 2rem; color: var(--accent); }
+.preview-note { margin-top: 2rem; padding: 1rem 1.2rem; background: var(--wash); font-size: .92rem; }
+.preview-note p { color: var(--muted); margin-top: .3rem; max-width: 75ch; }
+.staff .page { max-width: 43rem; }
+.work-sheet { border-top: 3px solid var(--accent); padding-top: 1.6rem; }
+.work-sheet h1 { font-size: clamp(2.1rem, 4.6vw, 3.3rem); }
+.work-sheet p { margin-top: .8rem; }
+.work-sheet .section-label { margin-top: 0; }
+form { display: grid; gap: 1.2rem; margin-top: 2rem; }
+label { display: grid; gap: .35rem; font-size: .94rem; font-weight: 650; }
+input, button { font: inherit; min-height: 48px; padding: .7rem .85rem; border: 1px solid #71868d; border-radius: 3px; }
+input { width: 100%; min-width: 0; color: var(--ink); background: white; }
+button { justify-self: start; background: var(--accent); color: white; border-color: var(--accent); padding-inline: 1.5rem; cursor: pointer; font-weight: 650; }
+button:hover { background: #193b4f; }
+.notice { border-left: 3px solid var(--signal); padding: .8rem 1rem; background: #f5e8e1; }
+.staff-summary { margin: 2rem 0; border-block: 1px solid var(--line); }
+.staff-summary div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1rem; padding: .85rem 0; }
+.staff-summary div + div { border-top: 1px solid var(--line); }
+dt { color: var(--muted); }
+dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+.site-footer { text-align: center; border-top: 1px solid var(--line); color: var(--muted); font-size: .8rem; padding: 1.3rem 1rem; }
+@media (max-width: 650px) {
+  .masthead-inner { padding: 1rem; }
+  .page { padding: 2rem 1rem; }
+  .guest-intro { grid-template-columns: 1fr; gap: 1.5rem; }
+  .trail-illustration { max-width: 25rem; }
+  .quick-nav { margin-top: 1.6rem; }
+  .guide-row { grid-template-columns: 1fr; gap: .8rem; padding: 1.3rem 0; }
+  .time-value { text-align: left; }
+  .waypoint { display: none; }
+}
+@media print {
+  body { background: white; color: black; }
+  .masthead { border-top: none; }
+  .page { padding: 1rem 0; }
+  .quick-nav, .skip-link, button, .trail-illustration { display: none; }
+  .guest-intro, .guide-row { display: block; }
+  .time-value { text-align: left; margin-top: .5rem; }
+  .guide-row { break-inside: avoid; }
+}

@@ -5,6 +5,7 @@ services:
       - "${GUIDE_PORT:-8114}:8000"
     environment:
       GUIDE_SECRET: "${GUIDE_SECRET:?Set GUIDE_SECRET}"
+      GUIDE_DATABASE_URL: "${GUIDE_DATABASE_URL:-}"
       GUIDE_BOOTSTRAP: "${GUIDE_BOOTSTRAP:-}"
       GUIDE_SECURE_COOKIE: "${GUIDE_SECURE_COOKIE:-1}"
     volumes:

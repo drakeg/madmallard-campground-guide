@@ -55,7 +55,8 @@ def create_app(config=None, instance=None):
             execute("""INSERT INTO login_budget VALUES(?,?,1)
                 ON CONFLICT(bucket) DO UPDATE SET
                 attempts=CASE WHEN login_budget."window"=excluded."window" THEN login_budget.attempts+1 ELSE 1 END,
-                "window"=excluded."window"""", (bucket,window))
+                "window"=excluded."window"
+                """, (bucket,window))
             count = execute('SELECT attempts FROM login_budget WHERE bucket=?',(bucket,)).fetchone()['attempts']
         return count <= 10
 

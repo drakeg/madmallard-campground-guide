@@ -1,5 +1,6 @@
 import os
 import hmac
+import hashlib
 import secrets
 import time
 import click
@@ -103,7 +104,7 @@ def create_app(config=None, instance=None):
             '<section class="work-sheet"><p class="section-label">Campground management</p><h1>{{title}}</h1>'+body+'</section>', **kwargs)
     app.add_url_rule('/license', 'license', license_page)
     def form(setup=False,error=''):
-        return page('Set up your campground' if setup else 'Sign in','''<p class="intro">{{'Create the first Owner account using your installation token.' if setup else 'Access your campground’s staff workspace.'}}</p>{% if error %}<p class="notice" role="alert">{{error}}</p>{% endif %}<form method="post"><input type="hidden" name="csrf" value="{{session.csrf}}">{% if setup %}<label>Campground name<input name="name" required maxlength="120"></label><label>Installation token<input name="token" type="password" autocomplete="off" required></label>{% endif %}<label>Email<input name="email" type="email" required autocomplete="username"></label><label>Password<input name="password" type="password" maxlength="128" required autocomplete="{{'new-password' if setup else 'current-password'}}"></label><button>{{'Create Owner' if setup else 'Sign in'}}</button></form>''',setup=setup,error=error)
+        return page('Set up your campground' if setup else 'Sign in','''<p class="intro">{{'Create the first Owner account using your installation token.' if setup else 'Access your campground’s staff workspace.'}}</p>{% if error %}<p class="notice" role="alert">{{error}}</p>{% endif %}<form method="post"><input type="hidden" name="csrf" value="{{session.csrf}}">{% if setup %}<label>Campground name<input name="name" required maxlength="120"></label><label>Installation token<input name="token" type="password" autocomplete="off" required></label>{% endif %}<label>Email<input name="email" type="email" required autocomplete="username"></label><label>Password<input name="password" type="password" maxlength="128" required autocomplete="{{'new-password' if setup else 'current-password'}}"></label><button>{{'Create Owner' if setup else 'Sign in'}}</button></form>{% if not setup %}<p><a href="/join">Accept a staff invitation</a></p>{% endif %}''',setup=setup,error=error)
     @app.get('/health')
     def health():
         execute('SELECT 1').fetchone()
@@ -151,12 +152,199 @@ def create_app(config=None, instance=None):
     def logout():
         session.clear()
         return redirect('/login')
+
+    roles = {'admin': 'Administrator', 'editor': 'Guide editor', 'frontdesk': 'Front desk'}
+    def current_actor(*allowed):
+        # Re-read inside the transaction for every privileged mutation.
+        if g.user is None:
+            abort(403)
+        actor = execute('SELECT * FROM account WHERE id=? AND campground_id=1 AND active=1 AND version=?',
+                        (g.user['id'], g.user['version'])).fetchone()
+        if not actor or actor['role'] not in allowed:
+            abort(403)
+        return actor
+
+    def manageable_roles(actor):
+        return tuple(roles) if actor['role']=='owner' else ('editor','frontdesk')
+
+    def audit(event, actor, target):
+        execute('INSERT INTO activity(event,actor) VALUES(?,?)', (f'{event}:{target}', actor['id']))
+
+    def valid_email(email):
+        return 3 <= len(email) <= 254 and email.count('@') == 1 and all(email.split('@')) and not any(c.isspace() for c in email)
+
+    @app.get('/team')
+    def team():
+        actor = current_actor('owner','admin')
+        members = execute('SELECT id,email,role,active FROM account WHERE campground_id=1 ORDER BY email').fetchall()
+        invites = execute('SELECT id,email,role,expires FROM invitation WHERE revoked=0 AND used=0 AND expires>? ORDER BY email',
+                          (int(time.time()),)).fetchall()
+        return page('Team', """
+        <p><a href="/">Staff workspace</a> / Team</p>
+        <h2>Invite a staff member</h2>
+        <form method="post" action="/team/invite">
+          <input type="hidden" name="csrf" value="{{session.csrf}}">
+          <label>Email<input type="email" name="email" maxlength="254" required></label>
+          <label>Role<select name="role">{% for role in allowed %}<option value="{{role}}">{{roles[role]}}</option>{% endfor %}</select></label>
+          <button>Create invitation</button>
+        </form>
+        <h2 class="team-heading">Staff accounts</h2>
+        {% for member in members %}
+        <article class="team-row"><strong>{{member.email}}</strong>
+          <p>{{roles.get(member.role,'Owner')}} · {{'Active' if member.active else 'Inactive'}}</p>
+          {% if member.role in allowed %}
+          <form method="post" action="/team/member/{{member.id}}">
+            <input type="hidden" name="csrf" value="{{session.csrf}}">
+            <label>Role<select name="role">{% for role in allowed %}<option value="{{role}}" {% if role==member.role %}selected{% endif %}>{{roles[role]}}</option>{% endfor %}</select></label>
+            <label>Status<select name="active"><option value="1" {% if member.active %}selected{% endif %}>Active</option><option value="0" {% if not member.active %}selected{% endif %}>Inactive</option></select></label>
+            <button>Save access</button>
+          </form>{% endif %}
+          {% if actor.role=='owner' and member.role=='admin' and member.active %}
+          <form method="post" action="/team/transfer/{{member.id}}">
+            <input type="hidden" name="csrf" value="{{session.csrf}}">
+            <label>Your password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+            <button>Transfer ownership to this administrator</button>
+          </form>{% endif %}
+        </article>{% endfor %}
+        <h2 class="team-heading">Pending invitations</h2>
+        {% for invite in invites %}<article class="team-row"><strong>{{invite.email}}</strong><p>{{roles[invite.role]}}</p>
+          {% if invite.role in allowed %}<form method="post" action="/team/invite/{{invite.id}}/revoke"><input type="hidden" name="csrf" value="{{session.csrf}}"><button>Revoke invitation</button></form>{% endif %}
+        </article>{% else %}<p>No pending invitations.</p>{% endfor %}
+        {% if actor.role=='owner' %}<p><a href="/team/activity">View activity log</a></p>{% endif %}
+        """, actor=actor, members=members, invites=invites, allowed=manageable_roles(actor), roles=roles)
+
+    @app.post('/team/invite')
+    def invite():
+        current_actor('owner','admin')
+        email=request.form.get('email','').strip().lower()
+        role=request.form.get('role','')
+        if not valid_email(email):
+            abort(400)
+        code=secrets.token_urlsafe(32)
+        digest=hashlib.sha256(code.encode()).hexdigest()
+        with store.write(db()):
+            actor=current_actor('owner','admin')
+            if role not in manageable_roles(actor):
+                abort(403)
+            if execute('SELECT 1 FROM account WHERE email=?',(email,)).fetchone():
+                abort(409)
+            # An administrator cannot replace an owner's administrator invitation.
+            pending=execute('SELECT role FROM invitation WHERE email=? AND used=0 AND revoked=0 AND expires>?',
+                            (email,int(time.time()))).fetchall()
+            if any(row['role'] not in manageable_roles(actor) for row in pending):
+                abort(403)
+            execute('UPDATE invitation SET revoked=1 WHERE email=? AND used=0',(email,))
+            row=execute('INSERT INTO invitation(email,role,digest,expires,issuer) VALUES(?,?,?,?,?) RETURNING id',
+                        (email,role,digest,int(time.time())+48*3600,actor['id'])).fetchone()
+            audit('invite.created',actor,row['id'])
+        return page('Invitation created', """
+        <p>Share this one-time code privately with {{email}}. It expires in 48 hours and cannot be retrieved later.</p>
+        <label>Invitation code<input readonly value="{{code}}"></label>
+        <p>Ask the recipient to open <a href="/join">/join</a> on this installation and enter the code with their chosen password.</p>
+        <p><a href="/team">Return to team</a></p>
+        """, email=email, code=code)
+
+    @app.route('/join',methods=['GET','POST'])
+    def join():
+        if request.method=='GET':
+            return page('Accept invitation', """
+            <form method="post"><input type="hidden" name="csrf" value="{{session.csrf}}">
+            <label>Invitation code<input name="code" maxlength="128" required autocomplete="off"></label>
+            <label>Choose password<input name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+            <button>Create account</button></form><p><a href="/login">Already have an account? Sign in</a></p>""")
+        if g.user is not None:
+            abort(409)
+        code=request.form.get('code','')
+        password=request.form.get('password','')
+        if not 1<=len(code)<=128 or not 12<=len(password)<=128:
+            abort(400)
+        digest=hashlib.sha256(code.encode()).hexdigest()
+        # Avoid expensive hashing for arbitrary invalid tokens.
+        if not execute('SELECT 1 FROM invitation WHERE digest=? AND used=0 AND revoked=0 AND expires>?',
+                       (digest,int(time.time()))).fetchone():
+            abort(404)
+        hashed=generate_password_hash(password)
+        with store.write(db()):
+            row=execute('SELECT * FROM invitation WHERE digest=? AND used=0 AND revoked=0 AND expires>?',
+                        (digest,int(time.time()))).fetchone()
+            if not row:
+                abort(404)
+            if execute('SELECT 1 FROM account WHERE email=?',(row['email'],)).fetchone():
+                abort(409)
+            member=execute('INSERT INTO account(campground_id,email,password_hash,role) VALUES(1,?,?,?) RETURNING id',
+                           (row['email'],hashed,row['role'])).fetchone()
+            execute('UPDATE invitation SET used=1 WHERE id=?',(row['id'],))
+            audit('invite.accepted',member, row['id'])
+        session.clear()
+        return redirect('/login')
+
+    @app.post('/team/invite/<int:invite_id>/revoke')
+    def revoke_invite(invite_id):
+        with store.write(db()):
+            actor=current_actor('owner','admin')
+            row=execute('SELECT * FROM invitation WHERE id=? AND used=0 AND revoked=0',(invite_id,)).fetchone()
+            if not row:
+                abort(404)
+            if row['role'] not in manageable_roles(actor):
+                abort(403)
+            execute('UPDATE invitation SET revoked=1 WHERE id=?',(invite_id,))
+            audit('invite.revoked',actor,invite_id)
+        return redirect('/team')
+
+    @app.post('/team/member/<int:member_id>')
+    def update_member(member_id):
+        role=request.form.get('role','')
+        active=request.form.get('active','')
+        if active not in ('0','1'):
+            abort(400)
+        with store.write(db()):
+            actor=current_actor('owner','admin')
+            member=execute('SELECT * FROM account WHERE id=? AND campground_id=1',(member_id,)).fetchone()
+            if not member:
+                abort(404)
+            allowed=manageable_roles(actor)
+            if member['role'] not in allowed or role not in allowed or member_id==actor['id']:
+                abort(403)
+            if member['role']!=role or member['active']!=int(active):
+                execute('UPDATE account SET role=?,active=?,version=version+1 WHERE id=?',(role,int(active),member_id))
+                execute('UPDATE invitation SET revoked=1 WHERE issuer=? AND used=0',(member_id,))
+                audit('member.access_changed',actor,member_id)
+        return redirect('/team')
+
+    @app.post('/team/transfer/<int:member_id>')
+    def transfer(member_id):
+        actor=current_actor('owner')
+        password=request.form.get('password','')
+        if not 1<=len(password)<=128 or not consume_login_budget():
+            abort(429)
+        if not check_password_hash(actor['password_hash'],password):
+            abort(403)
+        with store.write(db()):
+            actor=current_actor('owner')
+            member=execute("SELECT id FROM account WHERE id=? AND campground_id=1 AND role='admin' AND active=1",
+                           (member_id,)).fetchone()
+            if not member:
+                abort(400)
+            execute("UPDATE account SET role='admin',version=version+1 WHERE id=?",(actor['id'],))
+            execute("UPDATE account SET role='owner',version=version+1 WHERE id=?",(member_id,))
+            execute("UPDATE invitation SET revoked=1 WHERE issuer=? AND used=0",(actor['id'],))
+            audit('owner.transferred',actor,member_id)
+        session.clear()
+        return redirect('/login')
+
+    @app.get('/team/activity')
+    def activity():
+        current_actor('owner')
+        events=execute('SELECT activity.event,activity.created,account.email FROM activity LEFT JOIN account ON account.id=activity.actor ORDER BY activity.id DESC LIMIT 100').fetchall()
+        return page('Activity log', """<p><a href="/team">Return to team</a></p>
+        {% for event in events %}<article class="team-row"><strong>{{event.event}}</strong><p>{{event.email or 'Unknown account'}} · {{event.created}}</p></article>{% else %}<p>No events.</p>{% endfor %}""", events=events)
+
     @app.get('/')
     def dashboard():
         if g.user is None:
             return redirect('/login')
         name=execute('SELECT name FROM campground WHERE id=?',(g.user['campground_id'],)).fetchone()['name']
-        return page(name,'<p class="intro">Welcome to your staff workspace.</p><dl class="staff-summary"><div><dt>Signed in as</dt><dd>{{g.user.email}}</dd></div><div><dt>Access level</dt><dd>{{g.user.role|capitalize}}</dd></div></dl><p class="notice">Your installation is ready. Team and publishing tools are still in development.</p><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{session.csrf}}"><button>Sign out</button></form>')
+        return page(name,'<p class="intro">Welcome to your staff workspace.</p><dl class="staff-summary"><div><dt>Signed in as</dt><dd>{{g.user.email}}</dd></div><div><dt>Access level</dt><dd>{{g.user.role|capitalize}}</dd></div></dl><p class="notice">Publishing tools are still in development.</p>{% if g.user.role in ("owner","admin") %}<p><a href="/team">Manage staff and invitations</a></p>{% endif %}<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{session.csrf}}"><button>Sign out</button></form>')
     return app
 
 

@@ -30,3 +30,6 @@ Every application with authentication must provide a documented, usable first-ru
 
 ## Campground Guide
 Follow SPRINTS.md and BACKLOG.md. Enforce current permissions server-side; never expose drafts or secrets. Run application and standards tests, preserve customer data and require reviewable PRs. No paid services without authorization.
+
+## Database and runtime compatibility
+Keep application CI, standards CI and Docker on the same supported Python runtime. Verify binary dependency availability on that runtime before pinning. Run actual PostgreSQL and SQLite regression tests for shared SQL; quote reserved identifiers consistently without renaming existing columns. Use disposable databases only for destructive integration fixtures.

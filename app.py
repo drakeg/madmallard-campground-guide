@@ -45,17 +45,17 @@ def create_app(config=None, instance=None):
     def initialized():
         return execute('SELECT 1 FROM campground WHERE id=1').fetchone() is not None
     def consume_login_budget():
-        # Shared SQLite budget across Gunicorn workers; no trust in forwarded headers.
+        # Shared database budget across Gunicorn workers; no trust in forwarded headers.
         now = int(time.time())
         window = now // 60
         bucket = request.remote_addr or 'unknown'
         conn = db()
         with store.write(conn):
-            execute('DELETE FROM login_budget WHERE window < ?', (window-1,))
+            execute('DELETE FROM login_budget WHERE "window" < ?', (window-1,))
             execute("""INSERT INTO login_budget VALUES(?,?,1)
                 ON CONFLICT(bucket) DO UPDATE SET
-                attempts=CASE WHEN login_budget.window=excluded.window THEN login_budget.attempts+1 ELSE 1 END,
-                window=excluded.window""", (bucket,window))
+                attempts=CASE WHEN login_budget."window"=excluded."window" THEN login_budget.attempts+1 ELSE 1 END,
+                "window"=excluded."window"""", (bucket,window))
             count = execute('SELECT attempts FROM login_budget WHERE bucket=?',(bucket,)).fetchone()['attempts']
         return count <= 10
 

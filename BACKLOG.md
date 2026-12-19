@@ -16,4 +16,4 @@ Target independent campground owners and managers. Hypothesis: reduce repetitive
 Booking integrations, payments, translation, self-service custom domains, hosted multi-campground billing. No paid infrastructure without approval.
 
 ## Hosted deployment follow-up
-- Add and validate an optional durable database adapter for full Vercel administration. Preserve atomic bootstrap, session revocation, migration and tenant scoping; do not use temporary SQLite storage. No paid services or new database projects without authorization.
+- Complete CI and live validation of the implemented optional durable database adapter for full Vercel administration. Preserve atomic bootstrap, session revocation, migration and tenant scoping; do not use temporary SQLite storage. No paid services or new database projects without authorization.

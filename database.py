@@ -8,6 +8,9 @@ CREATE TABLE IF NOT EXISTS campground(id INTEGER PRIMARY KEY CHECK(id=1),name TE
 CREATE TABLE IF NOT EXISTS account(id {identity} PRIMARY KEY, campground_id INTEGER NOT NULL REFERENCES campground(id), email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, role TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS login_budget(bucket TEXT PRIMARY KEY, "window" INTEGER NOT NULL, attempts INTEGER NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS owner_unique ON account(campground_id) WHERE role='owner';
+CREATE TABLE IF NOT EXISTS invitation(id {identity} PRIMARY KEY, email TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('admin','editor','frontdesk')), digest TEXT UNIQUE NOT NULL, expires BIGINT NOT NULL, issuer BIGINT NOT NULL REFERENCES account(id), used INTEGER NOT NULL DEFAULT 0, revoked INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS guide_draft(section TEXT PRIMARY KEY, body TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS guide_publication(id {identity} PRIMARY KEY, payload TEXT NOT NULL, publisher BIGINT NOT NULL REFERENCES account(id), created {timestamp} DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS activity(id {identity} PRIMARY KEY, event TEXT NOT NULL, actor INTEGER NOT NULL, created {timestamp} DEFAULT CURRENT_TIMESTAMP);
 """
 

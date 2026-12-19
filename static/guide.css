@@ -86,3 +86,7 @@ select:focus-visible { outline: 3px solid var(--signal); outline-offset: 4px; }
 .team-row { border-top: 1px solid var(--line); padding: 1rem 0; overflow-wrap: anywhere; }
 .team-row form { margin-top: 1rem; gap: .8rem; }
 .team-row p { color: var(--muted); }
+
+textarea { font: inherit; width: 100%; padding: .7rem .85rem; border: 1px solid #71868d; border-radius: 3px; background: white; color: var(--ink); resize: vertical; }
+textarea:focus-visible { outline: 3px solid var(--signal); outline-offset: 4px; }
+.guide-copy { white-space: pre-wrap; overflow-wrap: anywhere; }

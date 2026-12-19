@@ -1,6 +1,7 @@
 import os
 import hmac
 import hashlib
+import json
 import secrets
 import time
 import click
@@ -339,12 +340,115 @@ def create_app(config=None, instance=None):
         return page('Activity log', """<p><a href="/team">Return to team</a></p>
         {% for event in events %}<article class="team-row"><strong>{{event.event}}</strong><p>{{event.email or 'Unknown account'}} · {{event.created}}</p></article>{% else %}<p>No events.</p>{% endfor %}""", events=events)
 
+
+    sections = {'office':'Office hours', 'arrival':'Arrival and check-in',
+                'checkout':'Checkout', 'amenities':'Amenities', 'rules':'Campground rules',
+                'assistance':'Help and contacts'}
+
+    def editable(actor, key):
+        return key in sections and (actor['role'] in ('owner','admin','editor')
+                                    or (actor['role']=='frontdesk' and key in ('office','arrival')))
+
+    def draft_sections():
+        rows=execute('SELECT section,body,version FROM guide_draft').fetchall()
+        values={row['section']:row for row in rows}
+        return [{'key':key,'title':title,'body':values[key]['body'] if key in values else '',
+                 'version':values[key]['version'] if key in values else 0}
+                for key,title in sections.items()]
+
+    def draft_snapshot():
+        return json.dumps({row['key']:row['body'] for row in draft_sections()}, ensure_ascii=False)
+
+    def snapshot_digest(snapshot):
+        return hashlib.sha256(snapshot.encode()).hexdigest()
+
+    def display_guide(content, preview=False, snapshot=None, can_publish=False):
+        campground=execute('SELECT name FROM campground WHERE id=1').fetchone()
+        return render_page('Your stay', campground['name'], 'Guest field guide', 'guest', """
+        {% if preview %}<p class="notice">Draft preview — not visible to guests. <a href="/content">Return to editing</a></p>{% endif %}
+        <section><h1>Welcome to {{brand}}.</h1></section>
+        {% if entries %}<nav class="quick-nav" aria-label="Guide sections">{% for item in entries %}<a href="#{{item.key}}">{{item.title}}</a>{% endfor %}</nav>
+        <section class="guide-sheet">{% for item in entries %}<article class="guide-row" id="{{item.key}}"><div><h2>{{item.title}}</h2><p class="guide-copy">{{item.body}}</p></div></article>{% endfor %}</section>
+        {% else %}<p class="intro">Guest information is not available yet. Please contact the campground office.</p>{% endif %}
+        {% if preview and can_publish and entries %}<form method="post" action="/content/publish">
+        <input type="hidden" name="csrf" value="{{session.csrf}}">
+        <input type="hidden" name="snapshot" value="{{snapshot}}">
+        <p>Publishing replaces the current public guide with this preview.</p><button>Publish guest guide</button></form>{% endif %}
+        """, entries=[dict(key=key,title=title,body=content[key]) for key,title in sections.items() if content.get(key)],
+            preview=preview, snapshot=snapshot, can_publish=can_publish)
+
+    @app.get('/guide')
+    def guest_guide():
+        if not initialized():
+            abort(404)
+        publication=execute('SELECT payload FROM guide_publication ORDER BY id DESC LIMIT 1').fetchone()
+        return display_guide(json.loads(publication['payload']) if publication else {})
+
+    @app.get('/content')
+    def content():
+        actor=current_actor('owner','admin','editor','frontdesk')
+        rows=draft_sections()
+        return page('Guest guide', """
+        <p><a href="/">Staff workspace</a> / Guest guide</p>
+        <p>Write information intended for guests. Do not include passwords, private access codes or other staff-only information.</p>
+        <p><a href="/content/preview">Preview draft</a> · <a href="/guide">View published guide</a></p>
+        {% for row in rows %}<article class="team-row"><h2>{{row.title}}</h2>
+        {% if row.key in allowed %}<form method="post" action="/content/{{row.key}}">
+          <input type="hidden" name="csrf" value="{{session.csrf}}">
+          <input type="hidden" name="version" value="{{row.version}}">
+          <label>Guest information<textarea name="body" rows="5" maxlength="4000">{{row.body}}</textarea></label>
+          <button>Save {{row.title|lower}}</button>
+        </form>{% else %}<p class="guide-copy">{{row.body or 'Not entered'}}</p><p>Read only</p>{% endif %}
+        </article>{% endfor %}""", rows=rows, allowed=[key for key in sections if editable(actor,key)])
+
+    @app.post('/content/<key>')
+    def save_section(key):
+        if key not in sections:
+            abort(404)
+        body=request.form.get('body','').strip()
+        if len(body)>4000:
+            abort(400)
+        version=request.form.get('version','')
+        with store.write(db()):
+            actor=current_actor('owner','admin','editor','frontdesk')
+            if not editable(actor,key):
+                abort(403)
+            row=execute('SELECT version FROM guide_draft WHERE section=?',(key,)).fetchone()
+            current=row['version'] if row else 0
+            if version!=str(current):
+                return page('Draft changed','<p class="notice">Someone edited this section after you opened it. <a href="/content">Reload the guide</a> before saving again.</p>'),409
+            execute('INSERT INTO guide_draft(section,body,version) VALUES(?,?,1) ON CONFLICT(section) DO UPDATE SET body=excluded.body, version=guide_draft.version+1',
+                    (key,body))
+            audit('guide.section_saved',actor,key)
+        return redirect('/content')
+
+    @app.get('/content/preview')
+    def preview_guide():
+        actor=current_actor('owner','admin','editor','frontdesk')
+        snapshot=draft_snapshot()
+        return display_guide(json.loads(snapshot),preview=True,snapshot=snapshot_digest(snapshot),
+                             can_publish=actor['role'] in ('owner','admin'))
+
+    @app.post('/content/publish')
+    def publish_guide():
+        with store.write(db()):
+            actor=current_actor('owner','admin')
+            snapshot=draft_snapshot()
+            if not hmac.compare_digest(snapshot_digest(snapshot).encode(),request.form.get('snapshot','').encode()):
+                return page('Draft changed','<p class="notice">The draft changed since you previewed it. <a href="/content/preview">Review the latest draft</a> before publishing.</p>'),409
+            if not any(json.loads(snapshot).values()):
+                abort(400)
+            publication=execute('INSERT INTO guide_publication(payload,publisher) VALUES(?,?) RETURNING id',
+                                (snapshot,actor['id'])).fetchone()
+            audit('guide.published',actor,publication['id'])
+        return redirect('/guide')
+
     @app.get('/')
     def dashboard():
         if g.user is None:
             return redirect('/login')
         name=execute('SELECT name FROM campground WHERE id=?',(g.user['campground_id'],)).fetchone()['name']
-        return page(name,'<p class="intro">Welcome to your staff workspace.</p><dl class="staff-summary"><div><dt>Signed in as</dt><dd>{{g.user.email}}</dd></div><div><dt>Access level</dt><dd>{{g.user.role|capitalize}}</dd></div></dl><p class="notice">Publishing tools are still in development.</p>{% if g.user.role in ("owner","admin") %}<p><a href="/team">Manage staff and invitations</a></p>{% endif %}<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{session.csrf}}"><button>Sign out</button></form>')
+        return page(name,'<p class="intro">Welcome to your staff workspace.</p><dl class="staff-summary"><div><dt>Signed in as</dt><dd>{{g.user.email}}</dd></div><div><dt>Access level</dt><dd>{{g.user.role|capitalize}}</dd></div></dl><p><a href="/content">Edit guest guide</a> · <a href="/guide">View published guide</a></p>{% if g.user.role in ("owner","admin") %}<p><a href="/team">Manage staff and invitations</a></p>{% endif %}<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{session.csrf}}"><button>Sign out</button></form>')
     return app
 
 

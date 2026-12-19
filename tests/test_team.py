@@ -25,7 +25,7 @@ class TeamTests(unittest.TestCase):
         self.store = Database(self.config.get('DATABASE'), self.config['DATABASE_URL'])
         if self.config['DATABASE_URL']:
             with closing(self.store.connect()) as conn, self.store.write(conn):
-                for table in ('invitation','activity','login_budget','account','campground'):
+                for table in ('guide_publication','guide_draft','invitation','activity','login_budget','account','campground'):
                     conn.execute('DELETE FROM '+table)
         self.owner = self.app.test_client()
         self.assertEqual(self.post(self.owner,'/setup',name='Lake View',email='owner@example.test',
@@ -108,6 +108,38 @@ class TeamTests(unittest.TestCase):
         with closing(self.store.connect()) as conn:
             rows=self.store.execute(conn,"SELECT email FROM account WHERE role='owner'").fetchall()
             self.assertEqual([r['email'] for r in rows],['admin@example.test'])
+
+    def test_draft_permissions_and_publishing(self):
+        desk=self.member('desk@example.test','frontdesk')
+        editor=self.member('editor@example.test','editor')
+        admin=self.member('admin@example.test','admin')
+        guest=self.app.test_client()
+        self.assertEqual(guest.get('/content').status_code,403)
+        self.assertEqual(guest.get('/content/preview').status_code,403)
+        self.assertEqual(self.post(desk,'/content/office',body='8 AM',version='0').status_code,302)
+        self.assertEqual(self.post(desk,'/content/rules',body='No pets',version='0').status_code,403)
+        self.assertEqual(self.post(editor,'/content/rules',body='<script>alert(1)</script>',version='0').status_code,302)
+        self.assertEqual(self.post(editor,'/content/private',body='Secret',version='0').status_code,404)
+        self.assertNotIn(b'8 AM',guest.get('/guide').data)
+        preview=admin.get('/content/preview').get_data(as_text=True)
+        self.assertIn('8 AM',preview)
+        self.assertIn('&lt;script&gt;',preview)
+        self.assertNotIn('<script>alert(1)</script>',preview)
+        digest=re.search(r'name="snapshot" value="([^"]+)"',preview).group(1)
+        self.assertEqual(self.post(editor,'/content/publish',snapshot=digest).status_code,403)
+        self.assertEqual(self.post(desk,'/content/office',body='9 AM',version='1').status_code,302)
+        self.assertEqual(self.post(editor,'/content/office',body='10 AM',version='1').status_code,409)
+        self.assertEqual(self.post(admin,'/content/publish',snapshot=digest).status_code,409)
+        preview=admin.get('/content/preview').get_data(as_text=True)
+        digest=re.search(r'name="snapshot" value="([^"]+)"',preview).group(1)
+        self.assertEqual(self.post(admin,'/content/publish',snapshot=digest).status_code,302)
+        self.assertIn(b'9 AM',guest.get('/guide').data)
+        self.assertEqual(self.post(editor,'/content/office',body='10 AM',version='2').status_code,302)
+        self.assertIn(b'9 AM',guest.get('/guide').data)
+        restarted=create_app(self.config).test_client()
+        self.assertIn(b'9 AM',restarted.get('/guide').data)
+        self.assertNotIn(b'10 AM',restarted.get('/guide').data)
+        self.assertIn(b'guide.published',self.owner.get('/team/activity').data)
 
 @unittest.skipUnless(os.getenv('TEST_POSTGRES_URL'),'Dedicated PostgreSQL CI database required')
 class PostgreSQLTeamTests(TeamTests):

@@ -78,3 +78,11 @@ dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
   .time-value { text-align: left; margin-top: .5rem; }
   .guide-row { break-inside: avoid; }
 }
+
+/* Team workspace */
+select { font: inherit; min-height: 48px; padding: .65rem .85rem; border: 1px solid #71868d; border-radius: 3px; background: white; color: var(--ink); width: 100%; }
+select:focus-visible { outline: 3px solid var(--signal); outline-offset: 4px; }
+.team-heading { margin-top: 2.5rem; }
+.team-row { border-top: 1px solid var(--line); padding: 1rem 0; overflow-wrap: anywhere; }
+.team-row form { margin-top: 1rem; gap: .8rem; }
+.team-row p { color: var(--muted); }

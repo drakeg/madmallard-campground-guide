@@ -1,4 +1,8 @@
 import os
+import io
+import struct
+import zlib
+from branding import PNG, png_chunk, normalize_logo
 import re
 import tempfile
 import unittest
@@ -25,7 +29,7 @@ class TeamTests(unittest.TestCase):
         self.store = Database(self.config.get('DATABASE'), self.config['DATABASE_URL'])
         if self.config['DATABASE_URL']:
             with closing(self.store.connect()) as conn, self.store.write(conn):
-                for table in ('guide_publication','guide_draft','invitation','activity','login_budget','account','campground'):
+                for table in ('guide_publication','guide_draft','invitation','activity','login_budget','account','branding','campground'):
                     conn.execute('DELETE FROM '+table)
         self.owner = self.app.test_client()
         self.assertEqual(self.post(self.owner,'/setup',name='Lake View',email='owner@example.test',
@@ -140,6 +144,43 @@ class TeamTests(unittest.TestCase):
         self.assertIn(b'9 AM',restarted.get('/guide').data)
         self.assertNotIn(b'10 AM',restarted.get('/guide').data)
         self.assertIn(b'guide.published',self.owner.get('/team/activity').data)
+
+    def test_branding_settings(self):
+        admin=self.member('admin@example.test','admin')
+        desk=self.member('desk@example.test','frontdesk')
+        guest=self.app.test_client()
+        self.assertEqual(guest.get('/settings').status_code,403)
+        self.assertEqual(desk.get('/settings').status_code,403)
+        self.assertEqual(guest.get('/branding/logo.png').status_code,404)
+        fields=dict(name='Lakeside & Pines',accent='#234b36',phone='555-0100',
+                    contact_email='office@example.test',origin='https://guide.example.test/',version='0')
+        self.assertEqual(self.post(desk,'/settings',**fields).status_code,403)
+        self.assertEqual(self.post(admin,'/settings',**dict(fields,accent='#ffffff')).status_code,400)
+        self.assertEqual(self.post(admin,'/settings',**dict(fields,origin='javascript:alert(1)')).status_code,400)
+        self.assertEqual(self.post(admin,'/settings',**dict(fields,csrf='wrong')).status_code,400)
+        self.assertEqual(self.post(admin,'/settings',**dict(fields,logo=(io.BytesIO(b'<svg/>'),'logo.png'))).status_code,400)
+        header=struct.pack('>IIBBBBB',1,1,8,6,0,0,0)
+        logo=PNG+png_chunk(b'IHDR',header)+png_chunk(b'tEXt',b'secret'+bytes([0])+b'metadata')+png_chunk(b'IDAT',zlib.compress(bytes([0,255,0,0,255])))+png_chunk(b'IEND',b'')
+        saved=self.post(admin,'/settings',**dict(fields,logo=(io.BytesIO(logo),'logo.png')))
+        self.assertEqual(saved.status_code,302,saved.get_data(as_text=True))
+        self.assertIn(b'Lakeside &amp; Pines',guest.get('/guide').data)
+        self.assertIn(b'555-0100',guest.get('/guide').data)
+        self.assertIn(b'office@example.test',guest.get('/guide').data)
+        self.assertIn(b'/branding/logo.png',guest.get('/guide').data)
+        image=guest.get('/branding/logo.png')
+        self.assertEqual(image.mimetype,'image/png')
+        self.assertEqual(image.data,normalize_logo(logo))
+        self.assertNotIn(b'metadata',image.data)
+        self.assertIn(b'#234b36',guest.get('/branding.css').data)
+        self.assertIn(b'https://guide.example.test/guide',admin.get('/settings').data)
+        self.assertEqual(self.post(admin,'/settings',**fields).status_code,409)
+        self.assertEqual(self.post(admin,'/settings',**dict(fields,version='1',name='New name')).status_code,302)
+        restarted=create_app(self.config).test_client()
+        self.assertIn(b'New name',restarted.get('/guide').data)
+        self.assertEqual(restarted.get('/branding/logo.png').data,image.data)
+        self.assertEqual(self.post(admin,'/settings',**dict(fields,version='2',remove_logo='1')).status_code,302)
+        self.assertEqual(guest.get('/branding/logo.png').status_code,404)
+        self.assertIn(b'branding.updated',self.owner.get('/team/activity').data)
 
 @unittest.skipUnless(os.getenv('TEST_POSTGRES_URL'),'Dedicated PostgreSQL CI database required')
 class PostgreSQLTeamTests(TeamTests):

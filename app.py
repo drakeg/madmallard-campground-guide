@@ -1,4 +1,6 @@
 import os
+import base64
+from branding import DEFAULT_ACCENT, MAX_LOGO, accent_color, public_origin, normalize_logo
 import hmac
 import hashlib
 import json
@@ -6,17 +8,17 @@ import secrets
 import time
 import click
 from database import Database
-from flask import Flask, request, session, g, abort, redirect, render_template_string
+from flask import Flask, Response, request, session, g, abort, redirect, render_template_string
 from werkzeug.security import generate_password_hash, check_password_hash
 
 PAGE_START = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }} | {{ brand }}</title>
-<link rel="stylesheet" href="/static/guide.css"></head>
+<link rel="stylesheet" href="/static/guide.css">{% if styled %}<link rel="stylesheet" href="/branding.css">{% endif %}</head>
 <body class="{{ layout }}"><a class="skip-link" href="#main">Skip to content</a>
 <header class="masthead"><div class="masthead-inner">
-<a class="identity" href="/"><span class="trail-mark" aria-hidden="true"></span>{{ brand }}</a>
+<a class="identity" href="{{ '/guide' if layout == 'guest' else '/' }}">{% if has_logo %}<img class="brand-logo" src="/branding/logo.png" alt="">{% else %}<span class="trail-mark" aria-hidden="true"></span>{% endif %}{{ brand }}</a>
 <span class="masthead-label">{{ edition }}</span>
 </div></header><main id="main" class="page">"""
 PAGE_END = """</main><footer class="site-footer"><span>Developed by Mad Mallard Solutions · <a href="/license">MIT License</a></span></footer></body></html>"""
@@ -31,7 +33,7 @@ def license_page():
 
 def create_app(config=None, instance=None):
     app = instance if instance is not None else Flask(__name__)
-    app.config.update(SECRET_KEY=os.getenv('GUIDE_SECRET'), DATABASE=os.getenv('GUIDE_DB','data/guide.sqlite3'), BOOTSTRAP=os.getenv('GUIDE_BOOTSTRAP'), SESSION_COOKIE_SECURE=os.getenv('GUIDE_SECURE_COOKIE','1')=='1', SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax', MAX_CONTENT_LENGTH=65536)
+    app.config.update(SECRET_KEY=os.getenv('GUIDE_SECRET'), DATABASE=os.getenv('GUIDE_DB','data/guide.sqlite3'), BOOTSTRAP=os.getenv('GUIDE_BOOTSTRAP'), SESSION_COOKIE_SECURE=os.getenv('GUIDE_SECURE_COOKIE','1')=='1', SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax', MAX_CONTENT_LENGTH=196608)
     app.config['DATABASE_URL'] = os.getenv('GUIDE_DATABASE_URL') or None
     app.config.update(config or {})
     if len(app.config['SECRET_KEY'] or '') < 32:
@@ -98,12 +100,19 @@ def create_app(config=None, instance=None):
     def headers(response):
         response.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"})
         return response
+    def identity_settings():
+        row=execute('SELECT accent, phone, contact_email, origin, version, logo IS NOT NULL AS has_logo FROM branding WHERE campground_id=1').fetchone()
+        return dict(row) if row else dict(accent=DEFAULT_ACCENT,phone='',contact_email='',origin='',version=0,has_logo=False)
+
     def page(title,body,**kwargs):
         campground = execute('SELECT name FROM campground WHERE id=1').fetchone()
         brand = campground['name'] if campground else 'Campground Guide'
         return render_page(title, brand, 'Staff workspace', 'staff',
-            '<section class="work-sheet"><p class="section-label">Campground management</p><h1>{{title}}</h1>'+body+'</section>', **kwargs)
-    app.add_url_rule('/license', 'license', license_page)
+            '<section class="work-sheet"><p class="section-label">Campground management</p><h1>{{title}}</h1>'+body+'</section>', styled=bool(campground), has_logo=identity_settings()['has_logo'], **kwargs)
+    @app.get('/license')
+    def installed_license():
+        return page('License','<p>MIT License. See the <a href="https://github.com/drakeg/madmallard-campground-guide/blob/main/LICENSE">complete license</a> for copyright and permission terms.</p>')
+
     def form(setup=False,error=''):
         return page('Set up your campground' if setup else 'Sign in','''<p class="intro">{{'Create the first Owner account using your installation token.' if setup else 'Access your campground’s staff workspace.'}}</p>{% if error %}<p class="notice" role="alert">{{error}}</p>{% endif %}<form method="post"><input type="hidden" name="csrf" value="{{session.csrf}}">{% if setup %}<label>Campground name<input name="name" required maxlength="120"></label><label>Installation token<input name="token" type="password" autocomplete="off" required></label>{% endif %}<label>Email<input name="email" type="email" required autocomplete="username"></label><label>Password<input name="password" type="password" maxlength="128" required autocomplete="{{'new-password' if setup else 'current-password'}}"></label><button>{{'Create Owner' if setup else 'Sign in'}}</button></form>{% if not setup %}<p><a href="/join">Accept a staff invitation</a></p>{% endif %}''',setup=setup,error=error)
     @app.get('/health')
@@ -341,6 +350,83 @@ def create_app(config=None, instance=None):
         {% for event in events %}<article class="team-row"><strong>{{event.event}}</strong><p>{{event.email or 'Unknown account'}} · {{event.created}}</p></article>{% else %}<p>No events.</p>{% endfor %}""", events=events)
 
 
+
+    @app.get('/branding.css')
+    def branding_styles():
+        color=identity_settings()['accent']
+        try:
+            color=accent_color(color)
+        except ValueError:
+            color=DEFAULT_ACCENT
+        return Response(':root { --accent: '+color+'; }', mimetype='text/css')
+
+    @app.get('/branding/logo.png')
+    def branding_logo():
+        row=execute('SELECT logo FROM branding WHERE campground_id=1').fetchone()
+        if not row or not row['logo']:
+            abort(404)
+        return Response(base64.b64decode(row['logo']), mimetype='image/png')
+
+    def branding_form(error=None, status=200):
+        settings=identity_settings()
+        campground=execute('SELECT name FROM campground WHERE id=1').fetchone()
+        return page('Campground settings', """
+        <p><a href="/">Staff workspace</a> / Campground settings</p>
+        <p>Changes here are immediately public, including on an already published guide. Guest section drafts are unchanged.</p>
+        {% if error %}<p class="notice" role="alert">{{error}}</p>{% endif %}
+        <form method="post" enctype="multipart/form-data">
+          <input type="hidden" name="csrf" value="{{session.csrf}}">
+          <input type="hidden" name="version" value="{{settings.version}}">
+          <label>Campground name<input name="name" maxlength="120" value="{{name}}" required></label>
+          <label>Accent color<input name="accent" type="color" value="{{settings.accent}}"></label>
+          <p>Choose a dark accent so links and buttons remain readable.</p>
+          {% if settings.has_logo %}<img class="settings-logo" src="/branding/logo.png" alt="Current campground logo">
+          <label class="check-label"><input type="checkbox" name="remove_logo" value="1"> Remove current logo</label>{% endif %}
+          <label>Upload logo<input name="logo" type="file" accept="image/png"></label>
+          <p>Optional RGB/RGBA PNG, up to 800 × 400 pixels and 128 KiB. Leave blank to keep the current logo.</p>
+          <label>Public office phone<input name="phone" type="tel" value="{{settings.phone}}" maxlength="60"></label>
+          <label>Public office email<input name="contact_email" type="email" value="{{settings.contact_email}}" maxlength="254"></label>
+          <label>Public website origin<input name="origin" type="url" value="{{settings.origin}}" maxlength="300" placeholder="https://guide.example.com"></label>
+          <p>Use the address guests can reach. The guide stays at /guide. Leave blank until the public address is known.</p>
+          {% if settings.origin %}<p>Guest guide address: <a href="{{settings.origin}}/guide">{{settings.origin}}/guide</a></p>{% endif %}
+          <button>Save public settings</button>
+        </form>""", name=campground['name'],settings=settings,error=error),status
+
+    @app.route('/settings', methods=['GET','POST'])
+    def settings():
+        current_actor('owner','admin')
+        if request.method=='GET':
+            return branding_form()
+        name=request.form.get('name','').strip()
+        phone=request.form.get('phone','').strip()
+        email=request.form.get('contact_email','').strip()
+        upload=request.files.get('logo')
+        remove=request.form.get('remove_logo')=='1'
+        try:
+            if not name or len(name)>120 or len(phone)>60 or (email and not valid_email(email)):
+                raise ValueError('Enter a campground name and valid public contact details.')
+            if any(ord(c)<32 for c in name+phone+email):
+                raise ValueError('Contact fields and name must be single-line text.')
+            accent=accent_color(request.form.get('accent',''))
+            origin=public_origin(request.form.get('origin','').strip())
+            if remove and upload and upload.filename:
+                raise ValueError('Choose either replacement or removal, not both.')
+            new_logo=base64.b64encode(normalize_logo(upload.stream.read(MAX_LOGO+1))).decode('ascii') if upload and upload.filename else None
+        except ValueError as exc:
+            return branding_form(str(exc),400)
+        with store.write(db()):
+            actor=current_actor('owner','admin')
+            old=execute('SELECT version,logo FROM branding WHERE campground_id=1').fetchone()
+            version=old['version'] if old else 0
+            if request.form.get('version','')!=str(version):
+                return branding_form('Settings changed since you opened this page. Review the latest values and try again.',409)
+            logo=None if remove else new_logo if new_logo is not None else old['logo'] if old else None
+            execute('UPDATE campground SET name=? WHERE id=1',(name,))
+            execute('INSERT INTO branding(campground_id,accent,phone,contact_email,origin,logo,version) VALUES(1,?,?,?,?,?,1) ON CONFLICT(campground_id) DO UPDATE SET accent=excluded.accent, phone=excluded.phone, contact_email=excluded.contact_email, origin=excluded.origin, logo=excluded.logo, version=branding.version+1',
+                    (accent,phone,email,origin,logo))
+            audit('branding.updated',actor,1)
+        return redirect('/settings')
+
     sections = {'office':'Office hours', 'arrival':'Arrival and check-in',
                 'checkout':'Checkout', 'amenities':'Amenities', 'rules':'Campground rules',
                 'assistance':'Help and contacts'}
@@ -364,18 +450,20 @@ def create_app(config=None, instance=None):
 
     def display_guide(content, preview=False, snapshot=None, can_publish=False):
         campground=execute('SELECT name FROM campground WHERE id=1').fetchone()
+        identity=identity_settings()
         return render_page('Your stay', campground['name'], 'Guest field guide', 'guest', """
         {% if preview %}<p class="notice">Draft preview — not visible to guests. <a href="/content">Return to editing</a></p>{% endif %}
         <section><h1>Welcome to {{brand}}.</h1></section>
         {% if entries %}<nav class="quick-nav" aria-label="Guide sections">{% for item in entries %}<a href="#{{item.key}}">{{item.title}}</a>{% endfor %}</nav>
         <section class="guide-sheet">{% for item in entries %}<article class="guide-row" id="{{item.key}}"><div><h2>{{item.title}}</h2><p class="guide-copy">{{item.body}}</p></div></article>{% endfor %}</section>
         {% else %}<p class="intro">Guest information is not available yet. Please contact the campground office.</p>{% endif %}
+        {% if identity.phone or identity.contact_email %}<aside class="contact-panel"><h2>Contact the office</h2>{% if identity.phone %}<p>{{identity.phone}}</p>{% endif %}{% if identity.contact_email %}<p>{{identity.contact_email}}</p>{% endif %}</aside>{% endif %}
         {% if preview and can_publish and entries %}<form method="post" action="/content/publish">
         <input type="hidden" name="csrf" value="{{session.csrf}}">
         <input type="hidden" name="snapshot" value="{{snapshot}}">
         <p>Publishing replaces the current public guide with this preview.</p><button>Publish guest guide</button></form>{% endif %}
         """, entries=[dict(key=key,title=title,body=content[key]) for key,title in sections.items() if content.get(key)],
-            preview=preview, snapshot=snapshot, can_publish=can_publish)
+            preview=preview, snapshot=snapshot, can_publish=can_publish, identity=identity, styled=True, has_logo=identity['has_logo'])
 
     @app.get('/guide')
     def guest_guide():
@@ -448,7 +536,7 @@ def create_app(config=None, instance=None):
         if g.user is None:
             return redirect('/login')
         name=execute('SELECT name FROM campground WHERE id=?',(g.user['campground_id'],)).fetchone()['name']
-        return page(name,'<p class="intro">Welcome to your staff workspace.</p><dl class="staff-summary"><div><dt>Signed in as</dt><dd>{{g.user.email}}</dd></div><div><dt>Access level</dt><dd>{{g.user.role|capitalize}}</dd></div></dl><p><a href="/content">Edit guest guide</a> · <a href="/guide">View published guide</a></p>{% if g.user.role in ("owner","admin") %}<p><a href="/team">Manage staff and invitations</a></p>{% endif %}<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{session.csrf}}"><button>Sign out</button></form>')
+        return page(name,'<p class="intro">Welcome to your staff workspace.</p><dl class="staff-summary"><div><dt>Signed in as</dt><dd>{{g.user.email}}</dd></div><div><dt>Access level</dt><dd>{{g.user.role|capitalize}}</dd></div></dl><p><a href="/content">Edit guest guide</a> · <a href="/guide">View published guide</a></p>{% if g.user.role in ("owner","admin") %}<p><a href="/team">Manage staff and invitations</a> · <a href="/settings">Campground settings</a></p>{% endif %}<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{session.csrf}}"><button>Sign out</button></form>')
     return app
 
 

@@ -2,9 +2,9 @@
 
 ## P0 — MVP
 - MMG-01: Secure initial Owner creation; password hashing, CSRF, session invalidation, concurrency, rate limits and recovery.
-- MMG-02: Team invitations, multiple Administrators, delegated account permissions, Owner transfer, last-Owner protection, audit log — implemented; initial staff CI passed, expanded CI pending.
-- MMG-03: Six guest content sections; front desk edits office hours and arrival only; preview, explicit publish, immutable snapshot; no private credentials — implemented structured plain-text sections and publication snapshots; expanded CI pending.
-- MMG-04: Branding and contact configuration, safe logo handling, canonical URL stable across edits.
+- MMG-02: Team invitations, multiple Administrators, delegated account permissions, Owner transfer, last-Owner protection, audit log — merged in PR #10; CI passed.
+- MMG-03: Six guest content sections; front desk edits office hours and arrival only; preview, explicit publish, immutable snapshot; no private credentials — merged in PR #10; CI passed.
+- MMG-04: Branding and contact configuration, safe logo handling, canonical URL stable across edits — implemented, CI and rendered visual review pending.
 - MMG-05: Segno QR signs and WeasyPrint arrival PDF; published default, draft labels, controlled assets, fallback URL, scan and print checks.
 - MMG-06: Docker persistence, backup/restore, direct-route authorization, accessibility, license inventory.
 - MMG-07: Pilot-ready v0.1.0.

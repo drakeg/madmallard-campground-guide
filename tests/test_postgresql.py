@@ -15,7 +15,7 @@ class PostgreSQLTests(unittest.TestCase):
                            BOOTSTRAP='t'*48, SESSION_COOKIE_SECURE=False)
         self.app = create_app(self.config)
         with closing(self.store.connect()) as conn, self.store.write(conn):
-            for table in ('guide_publication', 'guide_draft', 'invitation', 'activity', 'login_budget', 'account', 'campground'):
+            for table in ('guide_publication', 'guide_draft', 'invitation', 'activity', 'login_budget', 'account', 'branding', 'campground'):
                 conn.execute('DELETE FROM ' + table)
     def post(self, client, path, **data):
         with client.session_transaction() as sess:

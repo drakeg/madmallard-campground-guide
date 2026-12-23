@@ -5,6 +5,7 @@ from contextlib import contextmanager, closing
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS campground(id INTEGER PRIMARY KEY CHECK(id=1),name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS branding(campground_id INTEGER PRIMARY KEY REFERENCES campground(id), accent TEXT NOT NULL, phone TEXT NOT NULL, contact_email TEXT NOT NULL, origin TEXT NOT NULL, logo TEXT, version INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS account(id {identity} PRIMARY KEY, campground_id INTEGER NOT NULL REFERENCES campground(id), email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, role TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS login_budget(bucket TEXT PRIMARY KEY, "window" INTEGER NOT NULL, attempts INTEGER NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS owner_unique ON account(campground_id) WHERE role='owner';
